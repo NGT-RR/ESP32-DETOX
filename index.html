@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>WiFi Sentinel — Live Monitor & Explainer</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#131b24; --panel2:#0f161e; --border:#243442;
+    --text:#e6edf3; --muted:#8b98a5; --muted2:#5f6e7b;
+    --teal:#2dd4bf; --blue:#38bdf8; --amber:#fbbf24; --red:#f43f5e; --green:#22c55e;
+    --beacon:#38bdf8; --probe:#fbbf24; --deauth:#f43f5e;
+    --mono:'SF Mono',ui-monospace,'Cascadia Code',Menlo,Consolas,monospace;
+    --sans:system-ui,-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 70% -10%,#13202b 0%,var(--bg) 55%);color:var(--text);font-family:var(--sans);line-height:1.5;-webkit-font-smoothing:antialiased}
+  a{color:var(--blue)}
+  .wrap{max-width:1180px;margin:0 auto;padding:22px 20px 60px}
+  header.top{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:6px 2px 18px;border-bottom:1px solid var(--border);margin-bottom:22px}
+  .logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(135deg,var(--teal),#0891b2);display:grid;place-items:center;flex:0 0 auto;box-shadow:0 0 18px rgba(45,212,191,.25)}
+  .logo svg{width:22px;height:22px}
+  h1{font-size:19px;margin:0;letter-spacing:.2px}
+  .sub{color:var(--muted);font-size:12.5px;margin-top:1px}
+  .spacer{flex:1 1 auto}
+  .conn{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  .btn{background:#1b2733;border:1px solid var(--border);color:var(--text);padding:8px 13px;border-radius:8px;font-size:13px;font-family:var(--sans);cursor:pointer;transition:.15s;display:inline-flex;align-items:center;gap:7px}
+  .btn:hover{border-color:#36506a;background:#20303d}
+  .btn.primary{background:linear-gradient(135deg,#0ea5a3,#0891b2);border-color:transparent;color:#021014;font-weight:600}
+  .btn.primary:hover{filter:brightness(1.08)}
+  .btn:disabled{opacity:.4;cursor:not-allowed}
+  .btn.sm{padding:6px 10px;font-size:12px}
+  .pill{display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);background:#121a22;border:1px solid var(--border);border-radius:999px;padding:5px 11px}
+  .dot{width:8px;height:8px;border-radius:50%;background:var(--muted2);box-shadow:0 0 0 0 rgba(0,0,0,0)}
+  .dot.live{background:var(--green);animation:pulse 1.6s infinite}
+  .dot.demo{background:var(--amber)}
+  @keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,197,94,.5)}70%{box-shadow:0 0 0 7px rgba(34,197,94,0)}100%{box-shadow:0 0 0 0 rgba(34,197,94,0)}}
+
+  /* Alert banner */
+  .alertbar{border-radius:14px;padding:18px 22px;margin-bottom:20px;display:flex;align-items:center;gap:18px;border:1px solid var(--border);background:linear-gradient(90deg,#0f1b16,#101922);transition:.25s}
+  .alertbar.clear{border-color:#1f4d3a;background:linear-gradient(90deg,#0c1c15,#0f1a17)}
+  .alertbar.alert{border-color:#7f1d2e;background:linear-gradient(90deg,#2a0d14,#1b0f14);animation:flash 1s infinite}
+  @keyframes flash{0%,100%{box-shadow:0 0 0 0 rgba(244,63,94,0)}50%{box-shadow:0 0 26px 0 rgba(244,63,94,.35)}}
+  .led{width:54px;height:54px;border-radius:50%;flex:0 0 auto;display:grid;place-items:center;font-weight:700;font-size:11px;letter-spacing:.5px;border:2px solid}
+  .led.clear{background:radial-gradient(circle at 35% 30%,#4ade80,#166534);border-color:#22c55e;color:#04140a;box-shadow:0 0 18px rgba(34,197,94,.5)}
+  .led.alert{background:radial-gradient(circle at 35% 30%,#fb7185,#9f1239);border-color:#f43f5e;color:#fff;box-shadow:0 0 22px rgba(244,63,94,.6)}
+  .alerttxt h2{margin:0;font-size:20px}
+  .alerttxt .reason{color:var(--muted);font-size:13px;margin-top:2px}
+  .alertbar .meta{margin-left:auto;text-align:right;font-family:var(--mono);font-size:12px;color:var(--muted)}
+
+  .grid{display:grid;gap:14px}
+  .tiles{grid-template-columns:repeat(6,1fr)}
+  @media(max-width:900px){.tiles{grid-template-columns:repeat(3,1fr)}}
+  @media(max-width:520px){.tiles{grid-template-columns:repeat(2,1fr)}}
+  .tile{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:13px 14px}
+  .tile .k{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted2)}
+  .tile .v{font-size:26px;font-weight:650;font-family:var(--mono);margin-top:4px;line-height:1}
+  .tile .u{font-size:11px;color:var(--muted);margin-top:3px}
+  .tile.beacon .v{color:var(--beacon)} .tile.probe .v{color:var(--probe)} .tile.deauth .v{color:var(--deauth)}
+
+  .row2{display:grid;grid-template-columns:1.7fr 1fr;gap:14px;margin-top:14px}
+  @media(max-width:860px){.row2{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:16px}
+  .card h3{margin:0 0 12px;font-size:13px;letter-spacing:.3px;color:var(--text);display:flex;align-items:center;gap:8px}
+  .card h3 .tag{font-size:10.5px;color:var(--muted2);font-weight:400;margin-left:auto}
+  canvas{width:100%;height:230px;display:block}
+  .legend{display:flex;gap:16px;margin-top:8px;font-size:12px;color:var(--muted)}
+  .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:middle}
+  .feed{font-family:var(--mono);font-size:11.5px;color:#9fb0bd;background:var(--panel2);border:1px solid var(--border);border-radius:10px;padding:10px;height:230px;overflow:auto;white-space:pre}
+  .feed .al{color:var(--red)} .feed .gf{color:#7c8b98}
+
+  /* demo controls */
+  .democtl{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:14px;padding:12px 14px;background:var(--panel2);border:1px dashed var(--border);border-radius:12px}
+  .democtl .lbl{font-size:12px;color:var(--muted);margin-right:4px}
+  .btn.b{border-color:#1e4b63} .btn.b.on{background:#123349;border-color:var(--blue);color:var(--blue)}
+  .btn.p{border-color:#5c4718} .btn.p.on{background:#3a2d0c;border-color:var(--amber);color:var(--amber)}
+  .btn.d{border-color:#5c1e2c} .btn.d.on{background:#3a0f17;border-color:var(--red);color:var(--red)}
+
+  /* explainer */
+  section.ex{margin-top:40px}
+  .exhead{display:flex;align-items:baseline;gap:12px;border-bottom:1px solid var(--border);padding-bottom:10px;margin-bottom:22px}
+  .exhead h2{font-size:17px;margin:0}
+  .exhead span{color:var(--muted);font-size:12.5px}
+  .diagram{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:10px}
+  .diagram svg{width:100%;height:auto;display:block}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px}
+  @media(max-width:820px){.two{grid-template-columns:1fr}}
+  table{width:100%;border-collapse:collapse;font-size:13px}
+  th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--muted2);font-size:11px;text-transform:uppercase;letter-spacing:.5px;font-weight:600}
+  td code,code.ic{font-family:var(--mono);font-size:12px;background:#0f1a22;border:1px solid var(--border);border-radius:5px;padding:1px 6px;color:var(--teal)}
+  .chip{display:inline-block;font-size:10.5px;font-family:var(--mono);padding:2px 7px;border-radius:999px;border:1px solid}
+  .chip.blue{color:var(--blue);border-color:#1e4b63;background:#0d2230}
+  .chip.amber{color:var(--amber);border-color:#5c4718;background:#2a200a}
+  .chip.red{color:var(--red);border-color:#5c1e2c;background:#260c12}
+  .note{font-size:12.5px;color:var(--muted);background:var(--panel2);border:1px solid var(--border);border-left:3px solid var(--teal);border-radius:8px;padding:11px 13px;margin-top:16px}
+  ul.steps{margin:0;padding-left:18px;font-size:13.5px}
+  ul.steps li{margin:7px 0;color:#cdd8e1}
+  ul.steps b{color:var(--text)}
+  footer{margin-top:44px;color:var(--muted2);font-size:12px;text-align:center;border-top:1px solid var(--border);padding-top:18px}
+  .kbd{font-family:var(--mono);font-size:11.5px;background:#0f1a22;border:1px solid var(--border);border-bottom-width:2px;border-radius:5px;padding:1px 6px;color:var(--text)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke="#042018" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 3v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg></div>
+    <div>
+      <h1>WiFi Sentinel — Live Monitor &amp; Demo</h1>
+      <div class="sub">ESP32 wireless-threat detection · beacon / probe / deauth floods · rule + TinyML</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="conn">
+      <span class="pill"><span class="dot" id="statusDot"></span><span id="statusText">Offline</span></span>
+      <button class="btn primary" id="connectBtn">🔌 Connect sniffer</button>
+      <button class="btn" id="connectAtkBtn">🎯 Connect attacker</button>
+      <button class="btn" id="demoBtn">▶ Demo mode</button>
+      <button class="btn" id="disconnectBtn" disabled>Stop</button>
+    </div>
+  </header>
+
+  <!-- ALERT banner -->
+  <div class="alertbar clear" id="alertbar">
+    <div class="led clear" id="led">CLEAR</div>
+    <div class="alerttxt">
+      <h2 id="alertTitle">All clear</h2>
+      <div class="reason" id="alertReason">No flood or deauth activity on the watched channel.</div>
+    </div>
+    <div class="meta">
+      <div>channel <b id="mCh">—</b> · <span id="mParked">hopping</span></div>
+      <div>window <b id="mSeq">—</b> · <span id="mWin">250 ms</span></div>
+    </div>
+  </div>
+
+  <!-- stat tiles -->
+  <div class="grid tiles">
+    <div class="tile"><div class="k">Total / win</div><div class="v" id="tTotal">0</div><div class="u">frames</div></div>
+    <div class="tile beacon"><div class="k">Beacon</div><div class="v" id="tBeacon">0</div><div class="u">frames/win</div></div>
+    <div class="tile probe"><div class="k">Probe req</div><div class="v" id="tProbe">0</div><div class="u">frames/win</div></div>
+    <div class="tile deauth"><div class="k">Deauth+Dis</div><div class="v" id="tDeauth">0</div><div class="u">frames/win</div></div>
+    <div class="tile"><div class="k">Mgmt share</div><div class="v" id="tMgmt">0<span style="font-size:14px">%</span></div><div class="u">of total</div></div>
+    <div class="tile"><div class="k">RSSI avg</div><div class="v" id="tRssi">—</div><div class="u">dBm</div></div>
+  </div>
+
+  <div class="row2">
+    <div class="card">
+      <h3>Live frame rate <span class="tag" id="chartTag">per 250 ms window · last 60</span></h3>
+      <canvas id="chart" width="700" height="230"></canvas>
+      <div class="legend">
+        <span><i style="background:var(--beacon)"></i>beacon</span>
+        <span><i style="background:var(--probe)"></i>probe req</span>
+        <span><i style="background:var(--deauth)"></i>deauth+disassoc</span>
+        <span><i style="background:#3a4a57"></i>flood threshold (120)</span>
+      </div>
+    </div>
+    <div class="card">
+      <h3>Raw serial feed <span class="tag">COM16 · 115200</span></h3>
+      <div class="feed" id="feed">Waiting for data…
+Connect the sniffer, or start Demo mode.</div>
+    </div>
+  </div>
+
+  <!-- demo controls -->
+  <div class="democtl" id="democtl" style="display:none">
+    <span class="lbl">Simulate attack from the attacker board (COM12):</span>
+    <button class="btn sm b" data-mode="idle">Idle</button>
+    <button class="btn sm b" data-mode="beacon">Beacon flood <code class="ic">b</code></button>
+    <button class="btn sm p" data-mode="probe">Probe flood <code class="ic">r</code></button>
+    <button class="btn sm d" data-mode="deauth">Deauth flood <code class="ic">k</code></button>
+    <span style="flex:1"></span>
+    <span class="lbl" style="margin:0">Sniffer parked on ch 6</span>
+  </div>
+
+  <!-- live command bar -->
+  <div class="democtl" id="cmdbar" style="display:none;border-style:solid">
+    <span class="lbl">Send to sniffer (COM16):</span>
+    <input id="cmdInput" placeholder="e.g. p6" style="background:#0f1a22;border:1px solid var(--border);color:var(--text);border-radius:7px;padding:6px 10px;font-family:var(--mono);font-size:12px;width:120px">
+    <button class="btn sm" id="cmdSend">Send</button>
+    <button class="btn sm" data-cmd="p6">Park ch 6 <code class="ic">p6</code></button>
+    <button class="btn sm" data-cmd="h">Hop <code class="ic">h</code></button>
+    <span style="flex:1"></span>
+    <span class="lbl" style="margin:0">Connecting resets the board → re-send <b>p6</b></span>
+  </div>
+
+  <!-- attacker console -->
+  <div class="democtl" id="atkbar" style="display:flex;border-style:solid;border-color:#5c1e2c">
+    <span class="lbl">🎯 Attacker (COM12):</span>
+    <button class="btn sm b" data-atk="b">Beacon flood <code class="ic">b</code></button>
+    <button class="btn sm p" data-atk="r">Probe flood <code class="ic">r</code></button>
+    <button class="btn sm d" data-atk="k">Deauth <code class="ic">k</code></button>
+    <button class="btn sm d" data-atk="x">Beacon + Deauth <code class="ic">x</code></button>
+    <button class="btn sm" data-atk="s">Stop <code class="ic">s</code></button>
+    <span style="flex:1"></span>
+    <span class="lbl" id="atkStatus" style="margin:0">— click “Connect attacker” first</span>
+  </div>
+
+  <!-- EXPLAINER -->
+  <section class="ex">
+    <div class="exhead"><h2>How it works</h2><span>attacker → RF → sniffer → detection → alert</span></div>
+
+    <div class="diagram">
+      <svg viewBox="0 0 980 240" xmlns="http://www.w3.org/2000/svg" font-family="system-ui,Segoe UI,Roboto,sans-serif">
+        <defs>
+          <marker id="arr" markerWidth="9" markerHeight="9" refX="7" refY="4.5" orient="auto"><path d="M0,0 L8,4.5 L0,9 Z" fill="#45627a"/></marker>
+          <linearGradient id="gBoard" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a2a37"/><stop offset="1" stop-color="#121d26"/></linearGradient>
+          <linearGradient id="gDet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#132a28"/><stop offset="1" stop-color="#0f1f1d"/></linearGradient>
+        </defs>
+        <!-- attacker -->
+        <rect x="18" y="74" width="170" height="92" rx="12" fill="url(#gBoard)" stroke="#2b4152"/>
+        <text x="103" y="100" fill="#e6edf3" font-size="14" font-weight="600" text-anchor="middle">Attacker ESP32</text>
+        <text x="103" y="121" fill="#8b98a5" font-size="11" text-anchor="middle">COM12 · ch 6</text>
+        <text x="103" y="140" fill="#38bdf8" font-size="10.5" text-anchor="middle">beacon · probe · (deauth)</text>
+        <text x="103" y="156" fill="#5f6e7b" font-size="10" text-anchor="middle">esp_wifi_80211_tx()</text>
+        <!-- RF -->
+        <g stroke="#45627a" fill="none" stroke-width="1.6">
+          <path d="M210 120 q14 -16 28 0" opacity=".9"/><path d="M204 120 q20 -24 40 0" opacity=".6"/><path d="M198 120 q26 -32 52 0" opacity=".35"/>
+        </g>
+        <text x="235" y="150" fill="#5f6e7b" font-size="10" text-anchor="middle">2.4 GHz</text>
+        <!-- sniffer -->
+        <rect x="286" y="62" width="196" height="116" rx="12" fill="url(#gBoard)" stroke="#2b4152"/>
+        <text x="384" y="86" fill="#e6edf3" font-size="14" font-weight="600" text-anchor="middle">Sniffer ESP32</text>
+        <text x="384" y="106" fill="#8b98a5" font-size="11" text-anchor="middle">COM16 · promiscuous</text>
+        <text x="384" y="124" fill="#8b98a5" font-size="10.5" text-anchor="middle">parked / channel-hopping</text>
+        <text x="384" y="144" fill="#2dd4bf" font-size="10.5" text-anchor="middle">counts frames per 250 ms</text>
+        <text x="384" y="162" fill="#5f6e7b" font-size="10" text-anchor="middle">CSV over USB serial</text>
+        <!-- arrow to detection -->
+        <line x1="482" y1="120" x2="542" y2="120" stroke="#45627a" stroke-width="1.6" marker-end="url(#arr)"/>
+        <!-- detection -->
+        <rect x="548" y="52" width="220" height="136" rx="12" fill="url(#gDet)" stroke="#1f4d47"/>
+        <text x="658" y="76" fill="#e6edf3" font-size="14" font-weight="600" text-anchor="middle">Detection engine</text>
+        <text x="658" y="98" fill="#8b98a5" font-size="11" text-anchor="middle">per-window stats + baseline</text>
+        <rect x="566" y="110" width="184" height="26" rx="6" fill="#0e1f1c" stroke="#245049"/>
+        <text x="658" y="127" fill="#9fe8dd" font-size="10.5" text-anchor="middle">rule: flood &amp; deauth thresholds</text>
+        <rect x="566" y="142" width="184" height="26" rx="6" fill="#0e1f1c" stroke="#245049"/>
+        <text x="658" y="159" fill="#9fe8dd" font-size="10.5" text-anchor="middle">TinyML autoencoder (anomaly)</text>
+        <!-- arrow to alert -->
+        <line x1="768" y1="120" x2="828" y2="120" stroke="#45627a" stroke-width="1.6" marker-end="url(#arr)"/>
+        <!-- alert -->
+        <rect x="834" y="74" width="128" height="92" rx="12" fill="#1c0f14" stroke="#6b2131"/>
+        <circle cx="898" cy="112" r="17" fill="#fb7185" stroke="#f43f5e" stroke-width="2"/>
+        <text x="898" y="150" fill="#f8b4bf" font-size="11.5" text-anchor="middle" font-weight="600">ALERT + LED</text>
+        <text x="898" y="166" fill="#8b98a5" font-size="9.5" text-anchor="middle">serial "** ALERT **"</text>
+      </svg>
+    </div>
+
+    <div class="two">
+      <div class="card">
+        <h3>Attacks &amp; how each is detected</h3>
+        <table>
+          <tr><th>Attack</th><th>Signature</th><th>Detection</th></tr>
+          <tr>
+            <td><span class="chip blue">beacon</span><div style="margin-top:5px;color:var(--muted);font-size:12px">Fake APs spam the air</div></td>
+            <td>beacon frames jump from a handful to <b>~270</b>/window, ~100% mgmt</td>
+            <td>flood rule:<br><code>beacon+probe ≥ 120</code></td>
+          </tr>
+          <tr>
+            <td><span class="chip amber">probe</span><div style="margin-top:5px;color:var(--muted);font-size:12px">Flood of probe requests</div></td>
+            <td>probe-request count spikes on the watched channel</td>
+            <td>same flood rule<br>(probe_req counted)</td>
+          </tr>
+          <tr>
+            <td><span class="chip red">deauth</span><div style="margin-top:5px;color:var(--muted);font-size:12px">Disconnect / DoS frames</div></td>
+            <td>deauth + disassoc frames rise above the learned baseline</td>
+            <td>deauth rule:<br><code>deauth+disassoc</code> vs baseline</td>
+          </tr>
+        </table>
+        <div class="note">Deauth injection needs ESP32 core 2.0.x — IDF 5.x blocks raw deauth TX. The detector path is live either way; beacon/probe floods exercise the full alert→LED pipeline today.</div>
+      </div>
+
+      <div class="card">
+        <h3>Detection logic (per 250 ms window)</h3>
+        <ul class="steps">
+          <li><b>Capture:</b> sniffer runs promiscuous, tallies every frame type on the current channel.</li>
+          <li><b>Baseline:</b> an EWMA per channel learns "normal" deauth/disassoc volume (warm-up first).</li>
+          <li><b>Rule check:</b> <code>rawAlert = (deauth+disassoc above baseline) OR (beacon+probe_req ≥ 120)</code>.</li>
+          <li><b>ML check:</b> a TinyML autoencoder flags windows whose shape doesn't match learned traffic.</li>
+          <li><b>Streak + act:</b> on alert it drives the LED high and prints <code>** ALERT ch# **</code> over serial.</li>
+        </ul>
+        <h3 style="margin-top:18px">Command reference</h3>
+        <table>
+          <tr><th>Board</th><th>Key</th><th>Action</th></tr>
+          <tr><td>Attacker (COM12)</td><td><span class="kbd">b</span> <span class="kbd">r</span> <span class="kbd">k</span> <span class="kbd">s</span></td><td>beacon / probe / deauth / stop</td></tr>
+          <tr><td>Attacker</td><td><span class="kbd">c6</span></td><td>set TX channel</td></tr>
+          <tr><td>Sniffer (COM16)</td><td><span class="kbd">p6</span> <span class="kbd">h</span></td><td>park on ch 6 / resume hopping</td></tr>
+          <tr><td>Sniffer</td><td><span class="kbd">d250</span></td><td>set window dwell (ms)</td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div class="note" style="border-left-color:var(--amber)">
+      <b>Live monitoring:</b> the “Connect sniffer” button uses the browser’s Web Serial API — it works in <b>Chrome or Edge opened on this file directly</b> (not inside a sandboxed preview). Pick the sniffer’s port (<b>COM16</b>) at 115200 when prompted, then send <span class="kbd">p6</span> from a serial terminal to park it on channel 6. No hardware handy? Use <b>Demo mode</b> to present the exact same dashboard with simulated traffic.
+    </div>
+  </section>
+
+  <footer>WiFi Sentinel · ESP32 wireless threat detection · built for live demo &amp; presentation</footer>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  // ---- state ----
+  var HIST=120, VIEW=60, FLOOD=120;
+  var history=[]; // {seq,ch,total,mgmt,beacon,probe,deauth,rssi,alert,reason}
+  var mode='off'; // off | live | demo
+  var pendingAlert=null; // reason string from a "** ALERT **" line
+  var demoAttack='idle', demoSeq=0, demoTimer=null, demoBaseline={};
+  var port=null, reader=null, keepReading=false;
+  var atkPort=null; // attacker board serial port (we write commands to it)
+
+  // ---- elements ----
+  var $=function(id){return document.getElementById(id)};
+  var feed=$('feed'), chart=$('chart'), ctx=chart.getContext('2d');
+
+  function setStatus(t,cls){ $('statusText').textContent=t; var d=$('statusDot'); d.className='dot'+(cls?(' '+cls):''); }
+
+  // ---- parsing ----
+  // CSV: seq,ms,channel,dwell,total,mgmt,data,beacon,probe_req,probe_resp,auth,assoc_req,action,deauth,disassoc,rssi_avg,rssi_min,rssi_max
+  function handleLine(raw){
+    var line=raw.trim();
+    if(!line) return;
+    appendFeed(line);
+    if(/ALERT/i.test(line)){
+      var m=line.match(/combined=(\d+)/); var dv=m?parseInt(m[1]):0;
+      pendingAlert = dv>0 ? 'Deauth/disassoc burst above baseline' : 'Management-frame flood on watched channel';
+      return;
+    }
+    if(/GAPFILL/i.test(line)) return;
+    if(!/^\d+\s*,/.test(line)) return; // only CSV rows
+    var p=line.split(',').map(function(x){return x.trim()});
+    if(p.length<15) return;
+    var w={
+      seq:+p[0], ch:+p[2], total:+p[4], mgmt:+p[5],
+      beacon:+p[7], probe:+p[8], deauth:(+p[13])+(+p[14]),
+      rssi:+p[15]
+    };
+    deriveAlert(w);
+    push(w);
+  }
+  function deriveAlert(w){
+    var flood=(w.beacon+w.probe)>=FLOOD;
+    var deauthy=w.deauth>=5;
+    if(pendingAlert){ w.alert=true; w.reason=pendingAlert; pendingAlert=null; }
+    else if(flood||deauthy){ w.alert=true; w.reason=flood?'Management-frame flood ('+(w.beacon+w.probe)+'/win)':'Deauth/disassoc burst ('+w.deauth+'/win)'; }
+    else { w.alert=false; w.reason=''; }
+  }
+  function push(w){
+    history.push(w); if(history.length>HIST) history.shift();
+    render(w);
+  }
+
+  // ---- feed ----
+  var feedLines=[];
+  function appendFeed(line){
+    var cls = /ALERT/i.test(line)?'al':(/GAPFILL/i.test(line)?'gf':'');
+    feedLines.push(cls?('<span class="'+cls+'">'+esc(line)+'</span>'):esc(line));
+    if(feedLines.length>120) feedLines.shift();
+    feed.innerHTML=feedLines.join('\n');
+    feed.scrollTop=feed.scrollHeight;
+  }
+  function esc(s){return s.replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c]})}
+
+  // ---- render dashboard ----
+  function render(w){
+    $('tTotal').textContent=w.total;
+    $('tBeacon').textContent=w.beacon;
+    $('tProbe').textContent=w.probe;
+    $('tDeauth').textContent=w.deauth;
+    $('tMgmt').innerHTML=(w.total?Math.round(100*w.mgmt/w.total):0)+'<span style="font-size:14px">%</span>';
+    $('tRssi').textContent=isFinite(w.rssi)&&w.rssi!==0?w.rssi:'—';
+    $('mCh').textContent=w.ch; $('mSeq').textContent=w.seq;
+    var bar=$('alertbar'), led=$('led');
+    if(w.alert){
+      bar.className='alertbar alert'; led.className='led alert'; led.textContent='ALERT';
+      $('alertTitle').textContent='⚠ Threat detected on channel '+w.ch;
+      $('alertReason').textContent=w.reason||'Anomalous traffic';
+    }else{
+      bar.className='alertbar clear'; led.className='led clear'; led.textContent='CLEAR';
+      $('alertTitle').textContent='All clear';
+      $('alertReason').textContent='No flood or deauth activity on channel '+w.ch+'.';
+    }
+    drawChart();
+  }
+
+  // ---- chart ----
+  function drawChart(){
+    var W=chart.width, H=chart.height, pad=26, pb=18;
+    ctx.clearRect(0,0,W,H);
+    var data=history.slice(-VIEW);
+    var max=FLOOD*1.1;
+    for(var i=0;i<data.length;i++){ max=Math.max(max,data[i].beacon,data[i].probe,data[i].deauth); }
+    max=Math.ceil(max/50)*50||50;
+    var x0=pad, x1=W-8, y0=8, y1=H-pb;
+    function X(i){ return x0+(x1-x0)*(data.length<=1?0:i/(data.length-1)); }
+    function Y(v){ return y1-(y1-y0)*(v/max); }
+    // grid
+    ctx.strokeStyle='#1c2730'; ctx.fillStyle='#4a5a66'; ctx.font='10px ui-monospace,monospace'; ctx.lineWidth=1;
+    for(var g=0;g<=4;g++){ var gv=max*g/4, gy=Y(gv); ctx.beginPath();ctx.moveTo(x0,gy);ctx.lineTo(x1,gy);ctx.stroke(); ctx.fillText(Math.round(gv),2,gy+3); }
+    // flood threshold line
+    ctx.strokeStyle='#3a4a57'; ctx.setLineDash([5,4]); ctx.beginPath(); ctx.moveTo(x0,Y(FLOOD)); ctx.lineTo(x1,Y(FLOOD)); ctx.stroke(); ctx.setLineDash([]);
+    if(data.length<2){ return; }
+    function series(key,color){
+      ctx.strokeStyle=color; ctx.lineWidth=2; ctx.beginPath();
+      for(var i=0;i<data.length;i++){ var px=X(i),py=Y(data[i][key]); if(i===0)ctx.moveTo(px,py);else ctx.lineTo(px,py); }
+      ctx.stroke();
+    }
+    series('beacon', getCSS('--beacon','#38bdf8'));
+    series('probe',  getCSS('--probe','#fbbf24'));
+    series('deauth', getCSS('--deauth','#f43f5e'));
+  }
+  function getCSS(v,f){ try{var c=getComputedStyle(document.documentElement).getPropertyValue(v).trim();return c||f;}catch(e){return f;} }
+
+  // ---- Web Serial live ----
+  async function connectSerial(){
+    if(!('serial' in navigator)){ alert('Web Serial not available here.\nOpen this file in Chrome or Edge (desktop) to connect to the sniffer, or use Demo mode.'); return; }
+    try{
+      port=await navigator.serial.requestPort();
+      await port.open({baudRate:115200});
+    }catch(e){ return; } // user cancelled
+    stopDemo();
+    mode='live'; setStatus('Live · COM serial','live');
+    $('demoBtn').disabled=true; $('connectBtn').disabled=true; $('disconnectBtn').disabled=false;
+    $('democtl').style.display='none'; $('cmdbar').style.display='flex';
+    feedLines=[]; feed.innerHTML='';
+    keepReading=true; readLoop();
+  }
+  async function sendCmd(c){
+    c=(c||'').trim(); if(!c||!port||!port.writable) return;
+    try{ var w=port.writable.getWriter(); await w.write(new TextEncoder().encode(c+'\n')); w.releaseLock(); appendFeed('→ '+c); }catch(e){}
+  }
+  // ---- Attacker board (second serial port, COM12) ----
+  async function connectAttacker(){
+    if(!('serial' in navigator)){ alert('Web Serial not available here.\nOpen this file in Chrome or Edge (desktop) to connect the attacker board.'); return; }
+    // instant feedback so we know the handler fired (if this never shows, you are on an old file)
+    $('atkStatus').textContent='opening port chooser…'; $('atkStatus').style.color='';
+    var p;
+    try{
+      p=await navigator.serial.requestPort();
+    }catch(e){ $('atkStatus').textContent='— no port picked (click again, choose COM12)'; return; }
+    try{
+      await p.open({baudRate:115200});
+    }catch(e){
+      $('atkStatus').textContent='COM12 busy — close Arduino Serial Monitor, then retry';
+      $('atkStatus').style.color=getCSS('--deauth','#f43f5e'); return;
+    }
+    atkPort=p;
+    $('atkStatus').textContent='● connected';
+    $('atkStatus').style.color=getCSS('--ok','#34d399');
+    $('connectAtkBtn').disabled=true; $('connectAtkBtn').textContent='🎯 Attacker connected';
+  }
+  async function sendAtk(c){
+    c=(c||'').trim(); if(!c) return;
+    if(!atkPort||!atkPort.writable){ $('atkStatus').textContent='— click "Connect attacker" first'; $('atkStatus').style.color=''; return; }
+    try{
+      var w=atkPort.writable.getWriter();
+      await w.write(new TextEncoder().encode(c+'\n'));
+      w.releaseLock();
+      var label={b:'Beacon flood',r:'Probe flood',k:'Deauth',x:'Beacon + Deauth',s:'Stopped'}[c]||c;
+      $('atkStatus').textContent='▶ '+label+'  (sent "'+c+'")';
+      $('atkStatus').style.color=(c==='s')?'':getCSS('--deauth','#f43f5e');
+    }catch(e){ $('atkStatus').textContent='write failed — reconnect attacker'; $('atkStatus').style.color=getCSS('--deauth','#f43f5e'); }
+  }
+  async function readLoop(){
+    var dec=new TextDecoderStream();
+    var rd=port.readable.pipeTo(dec.writable).catch(function(){});
+    reader=dec.readable.getReader();
+    var buf='';
+    try{
+      while(keepReading){
+        var r=await reader.read();
+        if(r.done) break;
+        buf+=r.value;
+        var idx;
+        while((idx=buf.indexOf('\n'))>=0){ handleLine(buf.slice(0,idx)); buf=buf.slice(idx+1); }
+      }
+    }catch(e){}
+  }
+  async function disconnect(){
+    keepReading=false;
+    try{ if(reader){ await reader.cancel(); reader.releaseLock(); } }catch(e){}
+    try{ if(port){ await port.close(); } }catch(e){}
+    port=null; reader=null;
+    stopDemo();
+    mode='off'; setStatus('Offline','');
+    $('demoBtn').disabled=false; $('connectBtn').disabled=false; $('disconnectBtn').disabled=true;
+    $('cmdbar').style.display='none';
+  }
+
+  // ---- Demo mode ----
+  function startDemo(){
+    disconnectQuiet();
+    mode='demo'; setStatus('Demo mode · simulated','demo');
+    $('democtl').style.display='flex';
+    $('connectBtn').disabled=true; $('disconnectBtn').disabled=false; $('demoBtn').disabled=true;
+    feedLines=[]; feed.innerHTML=''; demoSeq=0; demoAttack='idle'; markDemoBtn('idle');
+    appendFeed('seq,ms,channel,dwell,total,mgmt,data,beacon,probe_req,probe_resp,auth,assoc_req,action,deauth,disassoc,rssi_avg,rssi_min,rssi_max');
+    demoTimer=setInterval(demoTick,250);
+  }
+  function rnd(a,b){return Math.floor(a+Math.random()*(b-a+1));}
+  function demoTick(){
+    demoSeq++;
+    var ch=6, beacon=rnd(8,22), probe=rnd(0,5), deauth=0, disassoc=0, data=rnd(0,12), action=rnd(0,2), assoc=rnd(0,3);
+    if(demoAttack==='beacon'){ beacon=rnd(255,290); probe=rnd(0,3); data=0; }
+    else if(demoAttack==='probe'){ probe=rnd(130,175); beacon=rnd(10,30); }
+    else if(demoAttack==='deauth'){ deauth=rnd(180,240); disassoc=rnd(0,6); beacon=rnd(8,20); }
+    var mgmt=beacon+probe+deauth+disassoc+action+assoc+rnd(0,4);
+    var total=mgmt+data;
+    var rssi=rnd(-70,-55);
+    var row=[demoSeq, demoSeq*250, ch, 250, total, mgmt, data, beacon, probe, rnd(0,3), 0, assoc, action, deauth, disassoc, rssi, rssi-rnd(10,25), rssi+rnd(2,6)];
+    // emit an ALERT line like the firmware would
+    var w={seq:demoSeq,ch:ch,total:total,mgmt:mgmt,beacon:beacon,probe:probe,deauth:deauth+disassoc,rssi:rssi};
+    var flood=(beacon+probe)>=FLOOD, deauthy=(deauth+disassoc)>=5;
+    if(flood||deauthy){ appendFeed('** ALERT ch'+ch+': combined='+(deauth+disassoc)+' streak=1 **'); pendingAlert=flood?'Management-frame flood on watched channel':'Deauth/disassoc burst above baseline'; }
+    handleLine(row.join(','));
+  }
+  function markDemoBtn(m){
+    document.querySelectorAll('#democtl .btn').forEach(function(b){ b.classList.toggle('on', b.dataset.mode===m); });
+  }
+  function stopDemo(){ if(demoTimer){clearInterval(demoTimer);demoTimer=null;} }
+  function disconnectQuiet(){ stopDemo(); keepReading=false; try{if(reader){reader.cancel();}}catch(e){} try{if(port){port.close();}}catch(e){} port=null; }
+
+  // ---- wire up ----
+  $('connectBtn').onclick=connectSerial;
+  $('demoBtn').onclick=startDemo;
+  $('disconnectBtn').onclick=disconnect;
+  document.querySelectorAll('#democtl .btn').forEach(function(b){
+    b.onclick=function(){ demoAttack=b.dataset.mode; markDemoBtn(demoAttack); };
+  });
+  $('cmdSend').onclick=function(){ sendCmd($('cmdInput').value); $('cmdInput').value=''; };
+  $('cmdInput').addEventListener('keydown',function(e){ if(e.key==='Enter'){ sendCmd($('cmdInput').value); $('cmdInput').value=''; } });
+  document.querySelectorAll('#cmdbar .btn[data-cmd]').forEach(function(b){ b.onclick=function(){ sendCmd(b.dataset.cmd); }; });
+  $('connectAtkBtn').onclick=connectAttacker;
+  document.querySelectorAll('#atkbar .btn[data-atk]').forEach(function(b){ b.onclick=function(){ sendAtk(b.dataset.atk); }; });
+  if(!('serial' in navigator)){ $('connectBtn').title='Web Serial unavailable here — open in Chrome/Edge, or use Demo mode'; }
+  drawChart();
+})();
+</script>
+</body>
+</html>
